@@ -140,19 +140,28 @@ fn open_client(selector: &DeviceSelector, device_direction: Direction, stream_di
     let is_float = matches!(mix.get_subformat(), Ok(SampleType::Float)) && mix.get_bitspersample() == 32;
     let format =
         if is_float { mix } else { WaveFormat::new(32, 32, SampleType::Float, sample_rate as usize, channels as usize, None) };
-    let (default_period, _) = client.get_device_period()?;
+    let (default_period, _) = client.get_device_period().unwrap_or((100_000, 100_000));
+    let period_hns = default_period.max(100_000);
     // Recording gets a generous buffer so that a late wake-up loses nothing; playback keeps
-    // it short, because everything in it is delay.
+    // it short, because everything in it is delay. If a strict driver (e.g. Bluetooth HFP)
+    // rejects the explicit shared-mode duration, fall back to WASAPI's aligned default (0).
     let buffer_duration_hns = match stream_direction {
-        Direction::Capture => default_period * 4,
-        Direction::Render => default_period,
+        Direction::Capture => period_hns * 4,
+        Direction::Render => period_hns,
     };
     let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns };
-    client
-        .initialize_client(&format, wasapi_direction(stream_direction), mode, None)
-        .with_context(|| format!("starting a stream on {device_name}"))?;
+    if let Err(first_err) = client.initialize_client(&format, wasapi_direction(stream_direction), mode, None) {
+        let fallback_mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
+        client = device.get_iaudioclient().with_context(|| format!("re-opening {device_name}"))?;
+        client
+            .initialize_client(&format, wasapi_direction(stream_direction), fallback_mode, None)
+            .with_context(|| format!("starting a stream on {device_name} (after {first_err:#})"))?;
+    }
     let event = client.set_get_eventhandle()?;
     let buffer_frames = client.get_buffer_size()?;
+    if buffer_frames == 0 {
+        bail!("{device_name} reported a zero-length audio buffer");
+    }
     let info = StreamInfo {
         device_id,
         device_name,
@@ -161,7 +170,7 @@ fn open_client(selector: &DeviceSelector, device_direction: Direction, stream_di
         sample_rate,
         channels,
         buffer_frames,
-        period_frames: (default_period as f64 * 1e-7 * sample_rate as f64).round() as u32,
+        period_frames: ((period_hns as f64 * 1e-7 * sample_rate as f64).round() as u32).max(1),
     };
     Ok(Opened { client, event, info })
 }
@@ -170,6 +179,116 @@ fn open_client(selector: &DeviceSelector, device_direction: Direction, stream_di
 const WAIT_MS: u32 = 200;
 /// A device that should deliver audio but stays silent this long is treated as failed.
 const STALL_LIMIT: u32 = 10;
+
+/// Multi-channel capture downmixer tailored for real Windows devices:
+/// - Mono devices pass straight through (sanitized).
+/// - Surround loopback (5.1 / 7.1 headsets) preserves stereo Front L/R at unity gain plus
+///   Center and surrounds while skipping the LFE channel instead of dividing by 8 (-12 dB loss).
+/// - Multi-channel microphones (e.g. Focusrite Scarlett 2i2 / Solo, GoXLR, 4–8 ch interfaces
+///   with an XLR mic plugged into a single channel) smoothly normalize by the number of *active*
+///   channels instead of dividing by silent empty inputs (-6 to -18 dB loss).
+pub(crate) struct CaptureDownmixer {
+    channels: usize,
+    loopback: bool,
+    ch_power: Vec<f32>,
+    scale: f32,
+}
+
+impl CaptureDownmixer {
+    pub(crate) fn new(channels: usize, loopback: bool) -> Self {
+        let ch = channels.max(1);
+        let init_scale = if !loopback && ch > 1 { 1.0 / ch as f32 } else { 1.0 };
+        Self { channels: ch, loopback, ch_power: vec![0.0; ch], scale: init_scale }
+    }
+
+    pub(crate) fn downmix(&mut self, interleaved: &[f32], frames: usize, out: &mut Vec<f32>) {
+        out.clear();
+        let ch = self.channels;
+        if frames == 0 {
+            return;
+        }
+        if ch == 1 {
+            out.extend(interleaved[..frames].iter().map(|&v| if v.is_finite() { v } else { 0.0 }));
+            return;
+        }
+        if self.loopback {
+            if ch == 2 {
+                out.extend(interleaved[..frames * 2].chunks_exact(2).map(|f| {
+                    let l = if f[0].is_finite() { f[0] } else { 0.0 };
+                    let r = if f[1].is_finite() { f[1] } else { 0.0 };
+                    0.5 * (l + r)
+                }));
+            } else {
+                // ITU-R 5.1 / 7.1 surround loopback downmix (FL, FR, FC, [skip LFE], surrounds).
+                out.extend(interleaved[..frames * ch].chunks_exact(ch).map(|f| {
+                    let s = |i: usize| {
+                        let v = f.get(i).copied().unwrap_or(0.0);
+                        if v.is_finite() { v } else { 0.0 }
+                    };
+                    let mut acc = 0.5 * (s(0) + s(1));
+                    if ch >= 3 {
+                        acc += 0.7071 * s(2); // Front Center
+                    }
+                    // Skip index 3 (LFE subwoofer) when ch >= 6; mix rear/side surrounds softly.
+                    let surround_start = if ch >= 6 { 4 } else { 3 };
+                    let mut surr = 0.0f32;
+                    let mut surr_n = 0usize;
+                    for i in surround_start..ch {
+                        surr += s(i);
+                        surr_n += 1;
+                    }
+                    if surr_n > 0 {
+                        acc += 0.35 * surr / (surr_n as f32).sqrt();
+                    }
+                    acc.clamp(-4.0, 4.0)
+                }));
+            }
+            return;
+        }
+
+        // Microphone capture with >= 2 channels: measure per-channel energy over this packet.
+        let mut pkt_pow = [0.0f32; 16];
+        let tracked = ch.min(16);
+        for frame in interleaved[..frames * ch].chunks_exact(ch) {
+            for (c, &raw) in frame.iter().take(tracked).enumerate() {
+                let v = if raw.is_finite() { raw } else { 0.0 };
+                pkt_pow[c] += v * v;
+            }
+        }
+        let inv_n = 1.0 / frames as f32;
+        let mut max_pow = 0.0f32;
+        for c in 0..tracked {
+            let p = pkt_pow[c] * inv_n;
+            // Fast rise when a channel starts carrying speech, slow decay across pauses.
+            let coeff = if p > self.ch_power[c] { 0.25 } else { 0.005 };
+            self.ch_power[c] += (p - self.ch_power[c]) * coeff;
+            max_pow = max_pow.max(self.ch_power[c]);
+        }
+        let target_scale = if max_pow > 1e-8 {
+            // Count channels within 24 dB (power ratio 1/250) of the loudest active channel.
+            let thresh = max_pow * 0.004;
+            let active = self.ch_power[..tracked].iter().filter(|&&p| p >= thresh).count().max(1);
+            1.0 / active as f32
+        } else {
+            self.scale
+        };
+        let start_scale = self.scale;
+        let next_scale = start_scale + (target_scale - start_scale) * 0.25;
+        let step = (next_scale - start_scale) / frames as f32;
+        let mut g = start_scale;
+        for frame in interleaved[..frames * ch].chunks_exact(ch) {
+            g += step;
+            let mut sum = 0.0f32;
+            for &raw in frame {
+                if raw.is_finite() {
+                    sum += raw;
+                }
+            }
+            out.push((sum * g).clamp(-4.0, 4.0));
+        }
+        self.scale = next_scale;
+    }
+}
 
 pub fn open_capture(
     selector: &DeviceSelector,
@@ -189,6 +308,7 @@ pub fn open_capture(
             let _priority = AudioThreadPriority::raise();
             let mut interleaved: Vec<f32> = vec![0.0; 4 * info.buffer_frames.max(4800) as usize * channels];
             let mut mono: Vec<f32> = Vec::with_capacity(interleaved.len() / channels);
+            let mut downmixer = CaptureDownmixer::new(channels, loopback);
             client.start_stream()?;
             let mut stalled = 0u32;
             while !shared.stop.load(Ordering::Acquire) {
@@ -209,17 +329,17 @@ pub fn open_capture(
                     if frames * channels > interleaved.len() {
                         interleaved.resize(frames * channels, 0.0);
                     }
-                    let (read, _) = capture.read_from_device(as_bytes_mut(&mut interleaved[..frames * channels]))?;
+                    let (read, buf_info) = capture.read_from_device(as_bytes_mut(&mut interleaved[..frames * channels]))?;
                     let read = read as usize;
                     if read == 0 {
                         break;
                     }
-                    mono.clear();
-                    if channels == 1 {
-                        mono.extend_from_slice(&interleaved[..read]);
+                    if buf_info.flags.silent {
+                        // WASAPI does not guarantee zeroed bytes when AUDCLNT_BUFFERFLAGS_SILENT is set.
+                        mono.clear();
+                        mono.resize(read, 0.0);
                     } else {
-                        let scale = 1.0 / channels as f32;
-                        mono.extend(interleaved[..read * channels].chunks_exact(channels).map(|f| f.iter().sum::<f32>() * scale));
+                        downmixer.downmix(&interleaved, read, &mut mono);
                     }
                     callback(&mono);
                 }
@@ -298,4 +418,110 @@ pub fn open_render(selector: &DeviceSelector, make: Box<dyn FnOnce(&StreamInfo) 
         };
         Ok((described, Box::new(run) as StreamLoop))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rms(xs: &[f32]) -> f32 {
+        (xs.iter().map(|x| x * x).sum::<f32>() / xs.len().max(1) as f32).sqrt()
+    }
+
+    #[test]
+    fn downmix_focusrite_2ch_single_input_recovers_unity_gain() {
+        let mut dm = CaptureDownmixer::new(2, false);
+        let frames = 480;
+        let mut interleaved = vec![0.0f32; frames * 2];
+        let mut mono = Vec::new();
+        for p in 0..20 {
+            for i in 0..frames {
+                let s = (2.0 * std::f32::consts::PI * 300.0 * (p * frames + i) as f32 / 48_000.0).sin() * 0.5;
+                interleaved[i * 2] = s; // Mic plugged into Input 1
+                interleaved[i * 2 + 1] = 0.0; // Input 2 empty
+            }
+            dm.downmix(&interleaved, frames, &mut mono);
+        }
+        let expected = 0.5 / 2.0f32.sqrt();
+        let got = rms(&mono);
+        assert!(
+            (got - expected).abs() < 0.03,
+            "2-ch single-mic should preserve unity gain (~{expected:.3}), got {got:.3}"
+        );
+    }
+
+    #[test]
+    fn downmix_8ch_interface_single_input_recovers_unity_gain() {
+        let mut dm = CaptureDownmixer::new(8, false);
+        let frames = 480;
+        let mut interleaved = vec![0.0f32; frames * 8];
+        let mut mono = Vec::new();
+        for p in 0..25 {
+            interleaved.fill(0.0);
+            for i in 0..frames {
+                let s = (2.0 * std::f32::consts::PI * 300.0 * (p * frames + i) as f32 / 48_000.0).sin() * 0.5;
+                interleaved[i * 8 + 2] = s; // Only channel 2 has a mic
+            }
+            dm.downmix(&interleaved, frames, &mut mono);
+        }
+        let expected = 0.5 / 2.0f32.sqrt();
+        let got = rms(&mono);
+        assert!(
+            (got - expected).abs() < 0.03,
+            "8-ch single-mic should preserve unity gain (~{expected:.3}), got {got:.3}"
+        );
+    }
+
+    #[test]
+    fn downmix_stereo_mic_both_active_does_not_boost() {
+        let mut dm = CaptureDownmixer::new(2, false);
+        let frames = 480;
+        let mut interleaved = vec![0.0f32; frames * 2];
+        let mut mono = Vec::new();
+        for p in 0..20 {
+            for i in 0..frames {
+                let s = (2.0 * std::f32::consts::PI * 300.0 * (p * frames + i) as f32 / 48_000.0).sin() * 0.5;
+                interleaved[i * 2] = s;
+                interleaved[i * 2 + 1] = s;
+            }
+            dm.downmix(&interleaved, frames, &mut mono);
+        }
+        let expected = 0.5 / 2.0f32.sqrt();
+        let got = rms(&mono);
+        assert!(
+            (got - expected).abs() < 0.02,
+            "stereo dual-active mic should stay at unity (~{expected:.3}), got {got:.3}"
+        );
+    }
+
+    #[test]
+    fn downmix_7_1_surround_loopback_preserves_stereo_and_skips_lfe() {
+        let mut dm = CaptureDownmixer::new(8, true);
+        let frames = 480;
+        let mut interleaved = vec![0.0f32; frames * 8];
+        for i in 0..frames {
+            let voice = (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin() * 0.5;
+            interleaved[i * 8] = voice; // FL
+            interleaved[i * 8 + 1] = voice; // FR
+            interleaved[i * 8 + 3] = 0.9; // LFE subwoofer (must be skipped!)
+        }
+        let mut mono = Vec::new();
+        dm.downmix(&interleaved, frames, &mut mono);
+        let expected = 0.5 / 2.0f32.sqrt();
+        let got = rms(&mono);
+        assert!(
+            (got - expected).abs() < 0.01,
+            "7.1 loopback should keep stereo call at unity (~{expected:.3}) and skip LFE, got {got:.3}"
+        );
+    }
+
+    #[test]
+    fn downmix_sanitizes_nan_and_inf() {
+        let mut dm = CaptureDownmixer::new(2, false);
+        let bad = [f32::NAN, 0.2, f32::INFINITY, f32::NEG_INFINITY, 0.3, 0.3];
+        let mut mono = Vec::new();
+        dm.downmix(&bad, 3, &mut mono);
+        assert_eq!(mono.len(), 3);
+        assert!(mono.iter().all(|x| x.is_finite()));
+    }
 }

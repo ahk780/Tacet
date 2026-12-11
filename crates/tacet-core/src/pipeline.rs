@@ -216,6 +216,8 @@ pub struct VoicePipeline {
     limiter: Limiter,
     output_gain: f32,
     stats: PipelineStats,
+    clean_in: Vec<f32>,
+    clean_ref: Vec<f32>,
     stage: Vec<f32>,
     iso_stage: Vec<f32>,
     /// Tuning parameters of Voice Focus (strength is taken from the configuration).
@@ -270,6 +272,8 @@ impl VoicePipeline {
             limiter: Limiter::new(SAMPLE_RATE as f32, Limiter::DEFAULT_CEILING_DB),
             output_gain: 1.0,
             stats: PipelineStats::default(),
+            clean_in: vec![0.0; FRAME_SIZE],
+            clean_ref: vec![0.0; FRAME_SIZE],
             stage: vec![0.0; FRAME_SIZE],
             iso_stage: vec![0.0; FRAME_SIZE],
             voice_focus_tuning: VoiceFocusOptions::default(),
@@ -439,8 +443,15 @@ impl VoicePipeline {
     /// every rendered frame while echo cancellation is on, ideally just before the
     /// microphone frame captured at the same time.
     pub fn process_reference(&mut self, reference: &[f32]) -> Result<()> {
+        if reference.len() != FRAME_SIZE {
+            bail!("the pipeline works on frames of {FRAME_SIZE} samples");
+        }
         let _no_denormals = crate::dsp::denormal::NoDenormals::new();
-        self.front_end.process_reference(reference)
+        let mut clean_ref = std::mem::take(&mut self.clean_ref);
+        sanitize_frame(reference, &mut clean_ref);
+        let result = self.front_end.process_reference(&clean_ref);
+        self.clean_ref = clean_ref;
+        result
     }
 
     /// Process one 10 ms frame.
@@ -449,9 +460,17 @@ impl VoicePipeline {
             bail!("the pipeline works on frames of {FRAME_SIZE} samples");
         }
         let _no_denormals = crate::dsp::denormal::NoDenormals::new();
+        let mut clean_in = std::mem::take(&mut self.clean_in);
+        sanitize_frame(input, &mut clean_in);
         let mut stage = std::mem::take(&mut self.stage);
         let mut iso_stage = std::mem::take(&mut self.iso_stage);
-        let result = self.process_inner(input, &mut stage, &mut iso_stage, output);
+        let result = self.process_inner(&clean_in, &mut stage, &mut iso_stage, output);
+        for x in output.iter_mut() {
+            if !x.is_finite() {
+                *x = 0.0;
+            }
+        }
+        self.clean_in = clean_in;
         self.stage = stage;
         self.iso_stage = iso_stage;
         result
@@ -530,5 +549,14 @@ impl VoicePipeline {
             gain_db,
             limiter_reduction_db,
         })
+    }
+}
+
+/// Replace any non-finite (`NaN`/`Inf`) driver glitch with silence and clamp extreme out-of-range
+/// spikes so IIR filters, adaptive RLS matrices, and neural states can never be poisoned.
+#[inline]
+fn sanitize_frame(src: &[f32], dst: &mut [f32]) {
+    for (d, &s) in dst.iter_mut().zip(src.iter()) {
+        *d = if s.is_finite() { s.clamp(-1.5, 1.5) } else { 0.0 };
     }
 }

@@ -477,6 +477,21 @@ impl Supervisor {
         }
     }
 
+    /// The real loudspeakers or headphones a render selector stands for. When Windows' default
+    /// playback device is a virtual cable or third-party virtual speaker (e.g. Krisp Speaker),
+    /// "default" automatically targets real physical headphones/speakers instead.
+    fn physical_render(&self, selector: &DeviceSelector) -> Option<&DeviceInfo> {
+        let chosen = self.resolve(selector, Direction::Render);
+        let follows_default = matches!(selector, DeviceSelector::Default | DeviceSelector::Communications);
+        match chosen {
+            Some(d) if follows_default && d.virtual_kind.is_some() => {
+                let physical = || self.devices.iter().filter(|d| d.direction == Direction::Render && d.virtual_kind.is_none());
+                physical().find(|d| d.is_default_communications).or_else(|| physical().next()).or(chosen)
+            }
+            other => other,
+        }
+    }
+
     fn wanted_microphone(&mut self, config: &EngineConfig) -> Option<Wanted> {
         let cfg = &config.microphone;
         let mut message = None;
@@ -527,19 +542,24 @@ impl Supervisor {
                 }
                 Some(d) => Some(Input::Device { id: d.id.clone(), loopback: false }),
                 None => {
-                    message = Some("No microphone found.".to_string());
+                    let has_any = self.devices.iter().any(|d| d.direction == Direction::Capture && d.virtual_kind.is_none());
+                    message = Some(if has_any && matches!(cfg.device, DeviceSelector::Id(_) | DeviceSelector::Name(_)) {
+                        "The chosen microphone is disconnected — reconnect it or pick another microphone.".to_string()
+                    } else {
+                        "No microphone found.".to_string()
+                    });
                     None
                 }
             },
         };
 
-        // Echo reference: what the real loudspeakers play. Never the cable itself.
+        // Echo reference: what the real loudspeakers play. Never the cable or a virtual speaker.
         let reference = if !cfg.pipeline.echo_cancellation {
             None
         } else if let Some(source) = &self.substitutes.loudspeaker_loopback {
             Some(Input::Substitute(source.clone()))
         } else {
-            self.resolve(&config.speaker.output, Direction::Render)
+            self.physical_render(&config.speaker.output)
                 .filter(|d| Some(&d.id) != sink_id.as_ref())
                 .map(|d| Input::Device { id: d.id.clone(), loopback: true })
         };
@@ -560,7 +580,7 @@ impl Supervisor {
     fn wanted_speaker(&mut self, config: &EngineConfig) -> Option<Wanted> {
         let cfg = &config.speaker;
         let taps = (TapSource::SpeakerRaw, TapSource::SpeakerProcessed);
-        let output_device = self.resolve(&cfg.output, Direction::Render).map(|d| d.id.clone());
+        let output_device = self.physical_render(&cfg.output).map(|d| d.id.clone());
         let processing = cfg.enabled && (cfg.source.is_some() || self.substitutes.speaker_source.is_some());
         if !processing {
             if !cfg.monitor {

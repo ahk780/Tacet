@@ -21,7 +21,7 @@
   <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0284c7?style=flat-square&logo=windows&logoColor=white">
   <img alt="100% Local & Offline" src="https://img.shields.io/badge/privacy-100%25%20local%20%26%20offline-0f766e?style=flat-square">
   <img alt="Audio: 48 kHz Full-Band" src="https://img.shields.io/badge/audio-48%20kHz%20full--band-0d9488?style=flat-square">
-  <img alt="Tests: 180 Passing" src="https://img.shields.io/badge/tests-180%20passing-16a34a?style=flat-square">
+  <img alt="Tests: 193 Passing" src="https://img.shields.io/badge/tests-193%20passing-16a34a?style=flat-square">
 </p>
 
 <p align="center">
@@ -303,7 +303,7 @@ Tacet is transparent about where it still has edges:
 ## Tests
 
 ```powershell
-cargo test --workspace            # 180 tests (model-backed tests skip gracefully if models aren't installed)
+cargo test --workspace            # 193 tests (model-backed tests skip gracefully if models aren't installed)
 cd app; npm run build             # TypeScript type-check + Vite production bundle
 ```
 

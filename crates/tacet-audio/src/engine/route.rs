@@ -152,6 +152,10 @@ pub(super) struct Route {
     input_retry_at: Option<Instant>,
     output_retry_at: Option<Instant>,
     reference_retry_at: Option<Instant>,
+    last_input_key: Option<String>,
+    last_output_key: Option<String>,
+    last_reference_key: Option<String>,
+    input_failures: u32,
     message: Option<String>,
     /// Whether the direction is switched on at all.
     wanted: bool,
@@ -191,6 +195,10 @@ impl Route {
             input_retry_at: None,
             output_retry_at: None,
             reference_retry_at: None,
+            last_input_key: None,
+            last_output_key: None,
+            last_reference_key: None,
+            input_failures: 0,
             message: None,
             wanted: false,
             pipeline: None,
@@ -243,6 +251,10 @@ impl Route {
             self.input_retry_at = None;
             self.output_retry_at = None;
             self.reference_retry_at = None;
+            self.last_input_key = None;
+            self.last_output_key = None;
+            self.last_reference_key = None;
+            self.input_failures = 0;
             return;
         };
         self.wanted = true;
@@ -260,6 +272,13 @@ impl Route {
 
         // Input: the recording stream, with the processing on its thread.
         let input_key = w.input.as_ref().map(Input::key);
+        if input_key != self.last_input_key {
+            // Switching to a different device takes effect immediately without waiting for any
+            // previous device's retry backoff.
+            self.last_input_key = input_key.clone();
+            self.input_retry_at = None;
+            self.input_failures = 0;
+        }
         if !matches(&self.input, &input_key) {
             if let Some(e) = self.input.as_ref().and_then(|old| old.stream.error()) {
                 log::warn!("{} stream ended: {e}", w.input_label);
@@ -285,9 +304,11 @@ impl Route {
                             log::info!("{}: {}", w.input_label, opened.stream.info().device_name);
                             self.input = Some(opened);
                             self.input_retry_at = None;
+                            self.input_failures = 0;
                         }
                         Err(e) => {
                             message.get_or_insert(format!("Cannot open the {}: {e:#}", w.input_label));
+                            self.input_failures = self.input_failures.saturating_add(1);
                             self.input_retry_at = Some(Instant::now() + RETRY_AFTER);
                         }
                     }
@@ -301,6 +322,10 @@ impl Route {
         if self.input.is_some() {
             // Output: plays what the processing thread produces.
             let output_key = w.output.as_ref().map(Output::key);
+            if output_key != self.last_output_key {
+                self.last_output_key = output_key.clone();
+                self.output_retry_at = None;
+            }
             if !matches(&self.output, &output_key) {
                 self.output = None;
                 if let Some(output) = w.output.as_ref().filter(|_| due(self.output_retry_at)) {
@@ -335,6 +360,10 @@ impl Route {
 
             // Echo reference: what the loudspeakers play.
             let reference_key = w.reference.as_ref().map(Input::key);
+            if reference_key != self.last_reference_key {
+                self.last_reference_key = reference_key.clone();
+                self.reference_retry_at = None;
+            }
             if !matches(&self.reference, &reference_key) {
                 self.reference = None;
                 if let Some(reference) = w.reference.as_ref().filter(|_| due(self.reference_retry_at)) {
@@ -376,7 +405,7 @@ impl Route {
         let healthy = self.input.as_ref().is_some_and(Opened::healthy);
         let state = if healthy && frames > 0 {
             RouteState::Running
-        } else if self.input.is_none() && self.message.is_some() && self.input_retry_at.is_none() {
+        } else if self.input.is_none() && self.message.is_some() && (self.input_retry_at.is_none() || self.input_failures >= 3) {
             RouteState::Error
         } else {
             RouteState::Starting

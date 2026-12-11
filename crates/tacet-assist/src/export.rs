@@ -83,7 +83,8 @@ pub fn export(meeting: &Meeting, format: ExportFormat) -> Result<String> {
     })
 }
 
-/// A file name for an exported meeting: its title made safe for every file system.
+/// A file name for an exported meeting: its title made safe for every file system
+/// (including Windows reserved device names like CON, PRN, AUX, NUL, COM1–9, LPT1–9).
 pub fn file_name(meeting: &Meeting, format: ExportFormat) -> String {
     let mut name: String = meeting
         .title
@@ -94,7 +95,13 @@ pub fn file_name(meeting: &Meeting, format: ExportFormat) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     name = name.trim_matches(['.', ' ']).chars().take(80).collect::<String>().trim().to_string();
-    if name.is_empty() {
+    let reserved = matches!(
+        name.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if name.is_empty() || reserved {
         name = format!("meeting {}", meeting.id);
     }
     format!("{name}.{}", format.extension())
@@ -732,6 +739,12 @@ mod tests {
         assert_eq!(file_name(&m, ExportFormat::Markdown), "Budget Q1 Q2 review.md");
         let unnamed = Meeting { id: "x1".into(), title: " ../.. ".into(), ..Default::default() };
         assert_eq!(file_name(&unnamed, ExportFormat::Vtt), "meeting x1.vtt");
+        for reserved in ["CON", "nul", "PRN", "AUX", "COM1", "lpt9"] {
+            let m = Meeting { id: "r1".into(), title: reserved.into(), ..Default::default() };
+            assert_eq!(file_name(&m, ExportFormat::Html), "meeting r1.html");
+        }
+        let unicode = Meeting { id: "u1".into(), title: "日本語 ミーティング 🎙️ Q4".into(), ..Default::default() };
+        assert_eq!(file_name(&unicode, ExportFormat::Markdown), "日本語 ミーティング 🎙️ Q4.md");
         assert_eq!(length(40.0), "40 s");
         assert_eq!(length(1440.0), "24 min");
         assert_eq!(length(3900.0), "1 h 05 min");

@@ -685,4 +685,41 @@ mod tests {
         assert_eq!(loaded.bookmarks.len(), 1);
         std::fs::remove_dir_all(store.root()).unwrap();
     }
+
+    #[test]
+    fn corrupt_files_and_fifty_meetings_recover_and_search_cleanly() {
+        let store = store("chaos");
+        let mut valid_ids = Vec::new();
+        for i in 0..50 {
+            let mut m = store.create(Source::Live, Some("Zoom"), None).unwrap();
+            m.rename(&format!("Sprint Sync #{i}"));
+            m.started = format!("2026-05-{:02}T{:02}:00:00+00:00", 1 + (i % 28), i % 24);
+            say(&mut m.transcript, "Priya", 0.0, &format!("Milestone {i} covers topic alpha{i}."));
+            if i == 37 {
+                m.add_bookmark(12.0, "Zero-downtime PostgreSQL upgrade approved");
+            }
+            store.save(&m).unwrap();
+            valid_ids.push(m.id);
+        }
+
+        // Corrupt one meeting's info.json (must auto-repair) and create a broken meeting folder (must skip safely).
+        let broken_info = store.folder(&valid_ids[0]).unwrap().join(INFO_FILE);
+        std::fs::write(&broken_info, "{truncated json").unwrap();
+        let corrupt_folder = store.root().join("20260599-999999");
+        std::fs::create_dir_all(&corrupt_folder).unwrap();
+        std::fs::write(corrupt_folder.join(MEETING_FILE), "<<<not valid json>>>").unwrap();
+
+        let listed = store.list();
+        assert_eq!(listed.len(), 50, "corrupt meeting folder must be skipped without crashing");
+        let hits = store.search("PostgreSQL approved", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].meeting.title, "Sprint Sync #37");
+
+        // Corrupted known_voices.json recovers cleanly as empty directory.
+        let bad_voices = store.root().join("known_voices.json");
+        std::fs::write(&bad_voices, "{broken").unwrap();
+        assert!(crate::speakers::VoiceDirectory::load(&bad_voices).people().is_empty());
+
+        std::fs::remove_dir_all(store.root()).unwrap();
+    }
 }

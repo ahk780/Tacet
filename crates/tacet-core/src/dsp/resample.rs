@@ -151,8 +151,8 @@ impl Resampler {
             }
             let frac = self.pos - n;
             let ph = frac * PHASES as f64;
-            let p0 = ph.floor() as usize;
-            let mix = (ph - p0 as f64) as f32;
+            let p0 = (ph.floor() as usize).min(PHASES - 1);
+            let mix = (ph - p0 as f64).clamp(0.0, 1.0) as f32;
             let row0 = &self.table[p0 * taps..(p0 + 1) * taps];
             let row1 = &self.table[(p0 + 1) * taps..(p0 + 2) * taps];
             let x = &self.buf[ni + 1 - half..ni + 1 + half];

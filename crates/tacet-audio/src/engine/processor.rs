@@ -282,11 +282,28 @@ impl Processor {
 
     /// Audio from the device, mono at the device's rate.
     pub(super) fn push(&mut self, mono: &[f32]) {
-        match self.resampler.as_mut() {
-            Some(r) => {
-                r.process(mono, &mut self.pending);
+        if mono.iter().any(|x| !x.is_finite()) {
+            let clean: Vec<f32> = mono.iter().map(|&x| if x.is_finite() { x.clamp(-4.0, 4.0) } else { 0.0 }).collect();
+            match self.resampler.as_mut() {
+                Some(r) => {
+                    r.process(&clean, &mut self.pending);
+                }
+                None => self.pending.extend_from_slice(&clean),
             }
-            None => self.pending.extend_from_slice(mono),
+        } else {
+            match self.resampler.as_mut() {
+                Some(r) => {
+                    r.process(mono, &mut self.pending);
+                }
+                None => self.pending.extend_from_slice(mono),
+            }
+        }
+        // Cap stale sleep/wake or USB stall bursts to 120 ms so live latency snaps back immediately
+        // without blocking the WASAPI thread for seconds.
+        const MAX_PENDING: usize = 12 * FRAME_SIZE;
+        if self.pending.len() > MAX_PENDING {
+            let drop_n = self.pending.len() - MAX_PENDING;
+            self.pending.drain(..drop_n);
         }
         let mut start = 0;
         let mut frame = [0.0f32; FRAME_SIZE];

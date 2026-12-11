@@ -317,6 +317,9 @@ impl LinkReader {
             if self.pending_pos == self.pending.len() {
                 self.pending.clear();
                 self.pending_pos = 0;
+            } else if self.pending_pos >= 4096 {
+                self.pending.drain(..self.pending_pos);
+                self.pending_pos = 0;
             }
             if written == out.len() {
                 return written;
