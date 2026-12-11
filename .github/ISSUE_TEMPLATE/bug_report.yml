@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a crash, audio artifact, transcription issue, or UI bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug! Please include as much detail as possible.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Tacet and select ...
+        2. Start a call in ...
+        3. Notice ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Audio / Noise Cancellation / Echo / Voice Isolation
+        - Virtual Microphone / Call App Routing
+        - Live Transcription / Speaker Diarization
+        - AI Notes / Ask / Ask All
+        - Compact Widget / Hotkeys / Tray
+        - CLI / Local MCP Server
+        - Build / Installer
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS version, microphone/headset model, call app, and Tacet version/commit.
+      placeholder: Windows 11 24H2, USB Mic + VB-CABLE, Zoom, Tacet v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (optional)
+      description: Paste any error messages or attach screenshots (please redact personal meeting content).

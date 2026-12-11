@@ -1,0 +1,31 @@
+[package]
+name = "tacet-assist"
+description = "Tacet meeting assistant: transcription, speaker labels, notes, translation and speech synthesis, all on the local machine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+tacet-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sherpa-onnx = "2.0.4"
+# TLS through the operating system (SChannel on Windows): no C library to build.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip", "json"] }
+sha2 = "0.11"
+bzip2 = "0.6"
+tar = "0.4"
+hound.workspace = true
+# Local time for meetings; nothing else of it is used.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Reads recordings people bring along (MP3, M4A/MP4, FLAC, OGG, WAV and friends).
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "adpcm", "mp3", "aac", "alac", "isomp4", "flac", "ogg", "vorbis", "mkv", "aiff", "caf"] }
+# Opus sound (voice notes, browser recordings, WebM), which the reader above finds but cannot
+# decode: the reference decoder, built from its C source. This is what needs CMake.
+opus = "0.4"
+
+[dev-dependencies]

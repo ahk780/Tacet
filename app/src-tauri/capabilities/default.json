@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the Tacet window may do: talk to Tacet itself, and nothing else.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

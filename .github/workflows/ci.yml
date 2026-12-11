@@ -1,0 +1,46 @@
+# Builds and tests Tacet on Windows, the platform its live audio runs on.
+# The tests that need speech models skip themselves here: the models are not downloaded in CI.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine, assistant and command line
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml names the compiler; rustup installs it on first use.
+      # CMake, which builds the Opus decoder, is part of GitHub's Windows image.
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+      - run: cargo test --locked
+
+  app:
+    name: Desktop app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the window
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - name: Build the app around it
+        run: cargo build --locked -p tacet-desktop

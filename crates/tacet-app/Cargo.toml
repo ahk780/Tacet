@@ -1,0 +1,18 @@
+[package]
+name = "tacet-app"
+description = "The Tacet application without its window: settings, the engine, meetings and the assistant behind one interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+tacet-core.workspace = true
+tacet-audio.workspace = true
+tacet-assist.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hound.workspace = true

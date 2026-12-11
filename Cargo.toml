@@ -1,0 +1,74 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tacet-core",
+    "crates/tacet-audio",
+    "crates/tacet-assist",
+    "crates/tacet-app",
+    "crates/tacet-cli",
+    "app/src-tauri",
+]
+# The desktop app needs its window built first (see app/README.md), so plain `cargo build`
+# and `cargo test` leave it out.
+default-members = [
+    "crates/tacet-core",
+    "crates/tacet-audio",
+    "crates/tacet-assist",
+    "crates/tacet-app",
+    "crates/tacet-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "Apache-2.0"
+authors = ["ahk780", "The Tacet contributors"]
+repository = "https://github.com/ahk780/Tacet"
+homepage = "https://github.com/ahk780/Tacet"
+
+[workspace.dependencies]
+tacet-core = { path = "crates/tacet-core" }
+tacet-audio = { path = "crates/tacet-audio" }
+tacet-assist = { path = "crates/tacet-assist" }
+tacet-app = { path = "crates/tacet-app" }
+
+anyhow = "1"
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+num-complex = "0.4"
+realfft = "3.5"
+rustfft = "6.4"
+hound = "3.5"
+clap = { version = "4.6", features = ["derive"] }
+
+tract-core = "0.23"
+tract-onnx = "0.23"
+tract-pulse = "0.23"
+tract-hir = "0.23"
+sonora = "0.3"
+
+# Fast iteration: optimise dependencies (FFT, inference) even in debug builds,
+# otherwise the DSP runs far slower than real time under `cargo test`.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.test]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+debug = false
+
+# `cargo build --profile dist` — what release artefacts are built with.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true

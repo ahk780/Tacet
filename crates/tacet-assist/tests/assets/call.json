@@ -1,0 +1,69 @@
+{
+  "about": "A made-up call for the tests, spoken by synthetic voices (Supertonic 3). call.wav: left = me, right = them. quick.wav: two people with no pause between them.",
+  "call": [
+    {
+      "end": 3.1588125,
+      "start": 0.5,
+      "text": "Good morning, and thanks for joining the call today.",
+      "voice": 2,
+      "who": "them"
+    },
+    {
+      "end": 6.5958125,
+      "start": 4.4588125,
+      "text": "Good morning. I am happy to be here.",
+      "voice": 5,
+      "who": "me"
+    },
+    {
+      "end": 11.489375,
+      "start": 7.8958125,
+      "text": "Let us start with the budget. We need to cut travel costs by ten percent.",
+      "voice": 3,
+      "who": "them"
+    },
+    {
+      "end": 14.90475,
+      "start": 12.789375,
+      "text": "I can send the updated numbers by Friday.",
+      "voice": 5,
+      "who": "me"
+    },
+    {
+      "end": 19.6938125,
+      "start": 16.20475,
+      "text": "Great. Then I will schedule the review for next Tuesday.",
+      "voice": 2,
+      "who": "them"
+    },
+    {
+      "end": 22.1355,
+      "start": 20.9938125,
+      "text": "That sounds good to me.",
+      "voice": 3,
+      "who": "them"
+    },
+    {
+      "end": 24.959375,
+      "start": 23.4355,
+      "text": "Perfect. See you all next week.",
+      "voice": 5,
+      "who": "me"
+    }
+  ],
+  "quick": [
+    {
+      "end": 3.409625,
+      "start": 0.5,
+      "text": "Can everybody see the slides on the big screen right now?",
+      "voice": 2
+    },
+    {
+      "end": 6.730875,
+      "start": 3.534625,
+      "text": "Yes, we can see them clearly, please go ahead with the presentation.",
+      "voice": 3
+    }
+  ],
+  "sample_rate": 16000
+}

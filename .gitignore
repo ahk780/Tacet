@@ -1,0 +1,45 @@
+# Rust
+/target/
+**/target/
+*.pdb
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Tauri
+e2e-out/
+/shots/
+/app/shots/
+/app/src-tauri/gen/
+/app/src-tauri/target/
+
+# Downloaded models, corpora and evaluation artefacts (fetched by scripts, never committed)
+/models/
+/eval/data/
+/eval/out/
+/training/data/
+/training/runs/
+*.onnx.tmp
+*.part
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Local settings
+.env
+.env.*
+.claude/settings.local.json

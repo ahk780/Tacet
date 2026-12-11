@@ -1,0 +1,7 @@
+# The speech library (sherpa-onnx) ships with the static C runtime; link everything the
+# same way. This also means the finished program needs no Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

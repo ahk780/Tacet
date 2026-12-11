@@ -1,0 +1,24 @@
+[package]
+name = "tacet-cli"
+description = "Command-line front end for the Tacet voice engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "tacet"
+path = "src/main.rs"
+
+[dependencies]
+tacet-core.workspace = true
+tacet-audio.workspace = true
+tacet-assist.workspace = true
+tacet-app.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+clap.workspace = true
+hound.workspace = true
+serde_json.workspace = true
