@@ -164,7 +164,13 @@ export function App() {
     return <MiniWidget onExpand={() => attempt(api.setMiniMode(false))} />;
   }
 
-  const mutedAlert = Boolean(state?.engine_running && state.engine?.microphone.speaking_while_muted);
+  const running = state?.engine_running ?? false;
+  const route = state?.engine?.microphone;
+  const muted = Boolean(settings?.engine.microphone.muted);
+  const mutedAlert = Boolean(running && route?.speaking_while_muted);
+  const reduction = Math.max(0, Math.round(route?.reduction_db ?? 0));
+  const dockLevel = running && route && !muted ? Math.max(0, Math.min(100, ((route.output_level_db + 66) / 66) * 100)) : 0;
+
   return (
     <div className="shell">
       <nav className="side" aria-label="Sections">
@@ -173,7 +179,10 @@ export function App() {
             <rect x="1" y="1" width="26" height="26" rx="7" className="brand-tile" />
             <path d="M6 14v0M9.5 10.5v7M13 8v12M16.5 11.5v5M20 13.5v1M23 14v0" className="brand-wave" />
           </svg>
-          <span>Tacet</span>
+          <div className="brand-text">
+            <span className="brand-name">Tacet</span>
+            <span className="brand-sub">Local Audio Studio</span>
+          </div>
         </div>
         {PAGES.map((p) => (
           <button key={p.id} className={page === p.id ? "current" : ""} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
@@ -183,11 +192,47 @@ export function App() {
             {p.id === "interpreter" && state?.interpreter_running && <span className="dot" title="The interpreter is on" />}
           </button>
         ))}
-        <div className="side-foot">
-          <span className={`status ${state?.engine_running ? "on" : ""}`}>{state?.engine_running ? (settings?.engine.microphone.muted ? "Muted" : "On") : "Off"}</span>
-          <button className="mini-launch" title="Switch to always-on-top compact call widget" onClick={() => attempt(api.setMiniMode(true))}>
-            Compact
-          </button>
+        <div className={`side-dock ${running ? "on" : ""} ${mutedAlert ? "alert" : ""}`}>
+          <div className="side-dock-top">
+            <span className={`status ${running ? (muted ? "muted" : "on") : ""}`}>
+              {!running
+                ? "Off"
+                : mutedAlert
+                  ? "Muted!"
+                  : muted
+                    ? "Muted"
+                    : reduction >= 2
+                      ? `On · −${reduction} dB`
+                      : "On"}
+            </span>
+            {running && <span className="quiet small">48 kHz</span>}
+          </div>
+          {running && (
+            <div className="side-dock-meter" aria-hidden="true">
+              <div style={{ width: `${dockLevel}%` }} />
+            </div>
+          )}
+          <div className="side-dock-actions">
+            {running ? (
+              <button
+                className={muted ? "danger" : ""}
+                title={muted ? "Unmute microphone" : "Mute microphone"}
+                onClick={() => change((s) => (s.engine.microphone.muted = !s.engine.microphone.muted))}
+              >
+                {muted ? "Unmute" : "Mute"}
+              </button>
+            ) : (
+              <button
+                title="Switch Tacet on"
+                onClick={() => attempt(api.setEngine(true))}
+              >
+                Turn on
+              </button>
+            )}
+            <button className="mini-launch" title="Switch to always-on-top compact call widget" onClick={() => attempt(api.setMiniMode(true))}>
+              Compact
+            </button>
+          </div>
         </div>
       </nav>
       <main>

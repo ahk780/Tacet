@@ -54,21 +54,25 @@ interface LevelPoint {
 
 const HISTORY_LEN = 60;
 const normLevel = (db: number) => Math.max(0, Math.min(1, (db + 72) / 72));
+const formatDb = (db: number) => (db <= -68 ? "−∞" : `${Math.round(db)} dB`);
 
 /** Real-time 12-second SVG sparkline comparing Raw Input vs Cleaned Output levels. */
-function NoiseGraph({ points }: { points: LevelPoint[] }) {
+function NoiseGraph({ points, reductionDb }: { points: LevelPoint[]; reductionDb?: number }) {
   if (points.length < 2) return null;
   const w = 320;
-  const h = 44;
+  const h = 52;
   const x = (i: number) => (i / (HISTORY_LEN - 1)) * w;
-  const y = (db: number) => h - 3 - normLevel(db) * (h - 6);
+  const y = (db: number) => h - 4 - normLevel(db) * (h - 8);
   const start = HISTORY_LEN - points.length;
   const inPts = points.map((p, i) => `${x(start + i).toFixed(1)},${y(p.inDb).toFixed(1)}`);
   const outPts = points.map((p, i) => `${x(start + i).toFixed(1)},${y(p.outDb).toFixed(1)}`);
   const area = `${inPts.join(" ")} ${[...outPts].reverse().join(" ")}`;
+  const cut = Math.max(0, Math.round(reductionDb ?? 0));
   return (
     <div className="spark-wrap" aria-label="Live input versus cleaned microphone level">
       <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="spark">
+        <line x1={0} y1={14} x2={w} y2={14} className="spark-grid" />
+        <line x1={0} y1={34} x2={w} y2={34} className="spark-grid" />
         <polygon points={area} className="spark-diff" />
         <polyline points={inPts.join(" ")} className="spark-in" />
         <polyline points={outPts.join(" ")} className="spark-out" />
@@ -77,6 +81,7 @@ function NoiseGraph({ points }: { points: LevelPoint[] }) {
         <span><i className="swatch-in" /> Raw mic</span>
         <span><i className="swatch-out" /> Cleaned</span>
         <span><i className="swatch-diff" /> Noise removed</span>
+        {cut >= 2 && <span className="spark-badge">−{cut} dB</span>}
       </div>
     </div>
   );
@@ -125,10 +130,12 @@ function RouteLine({ status, history, coach }: { status: RouteStatus | undefined
       <div className="meters">
         <span>In</span>
         <Meter db={status.input_level_db} peak={status.input_peak_db} label="Input level" />
+        <span className="meter-db">{formatDb(status.input_level_db)}</span>
         <span>Out</span>
         <Meter db={status.output_level_db} peak={status.output_peak_db} label="Output level" />
+        <span className="meter-db">{formatDb(status.output_level_db)}</span>
       </div>
-      {history && history.length >= 2 && <NoiseGraph points={history} />}
+      {history && history.length >= 2 && <NoiseGraph points={history} reductionDb={status.reduction_db} />}
       {status.clipping && <p className="warn">Microphone input is clipping — lower your input volume slightly in Windows Sound settings.</p>}
       {tip && (
         <div className="coach-tip" role="status">
@@ -261,9 +268,9 @@ function PipelineControls({
   onVoiceUpdated: () => void;
 }) {
   const modelOptions: { value: NoiseModel; label: string }[] = [
-    { value: "dpdf_net2", label: "DPDFNet2 48kHz HR (Default)" },
-    { value: "dpdf_net8", label: hasDpdf8 ? "DPDFNet8 48kHz Ultra" : "DPDFNet8 Ultra (download 14 MB)" },
-    { value: "deep_filter_net3", label: "DeepFilterNet3 (30 ms, Low CPU)" },
+    { value: "dpdf_net2", label: "DPDFNet2 48kHz HR" },
+    { value: "dpdf_net8", label: hasDpdf8 ? "DPDFNet8 48kHz Ultra" : "DPDFNet8 Ultra (14 MB)" },
+    { value: "deep_filter_net3", label: "DeepFilterNet3 (30 ms)" },
   ];
 
   const isolatorBadge = !speaker
@@ -554,7 +561,18 @@ function TestRecorder({ running }: { running: boolean }) {
   const deltaDb = files ? Math.max(0, files.original_db - files.cleaned_db) : 0;
 
   return (
-    <Card title="Hear the difference" aside={<button onClick={record} disabled={!running || job !== null}>{job !== null ? "Recording…" : "Record 6 seconds"}</button>}>
+    <Card
+      className="ab-card"
+      title={
+        <>
+          <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12v3a8 8 0 0 1 16 0v-3M4 15a2 2 0 0 0 2 2h1v-5H6a2 2 0 0 0-2 2zM20 15a2 2 0 0 1-2 2h-1v-5h1a2 2 0 0 1 2 2z" />
+          </svg>
+          Hear the difference
+        </>
+      }
+      aside={<button className={!files ? "primary" : ""} onClick={record} disabled={!running || job !== null}>{job !== null ? "Recording…" : "Record 6 seconds"}</button>}
+    >
       {job !== null && <Progress done={done} label="Recording" />}
       {!files && job === null && <p className="quiet">Make some noise and talk. Tacet records your microphone before and after so you can flip live between Original and Cleaned.</p>}
       {files && (
@@ -686,17 +704,35 @@ export function Sound() {
     obs: `In OBS Studio → Settings → Audio → Mic/Auxiliary Audio → pick "${virtual ?? "CABLE Output (VB-Audio Virtual Cable)"}".`,
   };
 
+  const speaking = Boolean(running && engine?.microphone.speech && !mic.muted);
+  const reduction = Math.max(0, Math.round(engine?.microphone.reduction_db ?? 0));
+  const cpuPct = engine ? Math.round((engine.microphone.cpu_load + engine.speaker.cpu_load) * 100) : 0;
+
   return (
     <div className="page">
-      <div className={`power ${running ? "on" : ""}`}>
+      <div className={`power ${running ? "on" : ""} ${speaking ? "speaking" : ""}`}>
         <button className="power-button" aria-pressed={running} aria-label={running ? "Switch Tacet off" : "Switch Tacet on"} onClick={() => attempt(api.setEngine(!running))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>
-        <div>
+        <div className="power-copy">
           <h1>{running ? "Tacet is on" : "Tacet is off"}</h1>
           {running && virtual && <p>In your call app, choose the microphone <b>{virtual}</b>.</p>}
           {running && !virtual && <p>Your voice is being cleaned, but call apps cannot pick it up yet. See below.</p>}
           {!running && <p>Your microphone and loudspeakers are untouched.</p>}
+          {running && engine && (
+            <div className="hero-stats" aria-label="Live audio telemetry">
+              {mic.muted ? (
+                <span className="hero-stat danger">Mic muted</span>
+              ) : (
+                <span className={`hero-stat ${reduction >= 2 ? "accent" : ""}`}>
+                  {reduction >= 2 ? `−${reduction} dB noise` : speaking ? "Voice active" : "Listening"}
+                </span>
+              )}
+              <span className="hero-stat">{engine.microphone.latency_ms.toFixed(0)} ms</span>
+              <span className="hero-stat">{cpuPct}% CPU</span>
+              <span className="hero-stat">48 kHz</span>
+            </div>
+          )}
         </div>
         <div className="power-aside">
           {running && engine && engine.listeners.length > 0 && <span className="pill ok">Connected: {engine.listeners.map((l) => l.name).join(", ")}</span>}
@@ -759,7 +795,7 @@ export function Sound() {
       )}
 
       <div className="preset-bar" role="group" aria-label="Quick sound presets">
-        <span className="quiet small">Presets</span>
+        <span className="preset-label">Presets</span>
         {PRESETS.map((p) => (
           <button
             key={p.id}
@@ -773,98 +809,132 @@ export function Sound() {
       </div>
 
       <div className="columns">
-        <Card title="Your microphone" aside={<label className="inline"><span>Mute</span><Toggle on={mic.muted} onChange={(on) => change((s) => (s.engine.microphone.muted = on))} label="Mute microphone" /></label>}>
-          <RouteLine
-            status={running && mic.enabled ? engine?.microphone : undefined}
-            history={micHistory}
-            coach={{
-              muted: mic.muted,
-              autoGain: mic.pipeline.auto_gain,
-              noiseCancellation: mic.pipeline.noise_cancellation,
-              onEnableAutoGain: () => change((s) => (s.engine.microphone.pipeline.auto_gain = true)),
-              onEnableNoiseCancellation: () => change((s) => (s.engine.microphone.pipeline.noise_cancellation = true)),
-            }}
-          />
-          <Row title="Microphone">
-            <Select label="Microphone" value={selectorValue(mic.device)} options={deviceOptions(devices, "capture", selectorValue(mic.device))} onChange={(v) => change((s) => (s.engine.microphone.device = selectorFrom(v)))} />
-          </Row>
-          <Row title="Send the result to" hint="Normally the virtual microphone, found automatically.">
-            <Select
-              label="Where the cleaned-up voice goes"
-              value={micOut}
-              options={[{ value: "auto", label: "Virtual microphone (automatic)" }, ...deviceOptions(devices, "render", micOut, false), { value: "none", label: "Nowhere (only measure and transcribe)" }]}
-              onChange={(v) => change((s) => (s.engine.microphone.output = v === "auto" ? { to: "auto" } : v === "none" ? { to: "none" } : { to: "device", device: selectorFrom(v) }))}
+        <div>
+          <Card
+            title={
+              <>
+                <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+                </svg>
+                Your microphone
+              </>
+            }
+            aside={<label className="inline"><span>Mute</span><Toggle on={mic.muted} onChange={(on) => change((s) => (s.engine.microphone.muted = on))} label="Mute microphone" /></label>}
+          >
+            <RouteLine
+              status={running && mic.enabled ? engine?.microphone : undefined}
+              history={micHistory}
+              coach={{
+                muted: mic.muted,
+                autoGain: mic.pipeline.auto_gain,
+                noiseCancellation: mic.pipeline.noise_cancellation,
+                onEnableAutoGain: () => change((s) => (s.engine.microphone.pipeline.auto_gain = true)),
+                onEnableNoiseCancellation: () => change((s) => (s.engine.microphone.pipeline.noise_cancellation = true)),
+              }}
             />
-          </Row>
-          <PipelineControls
-            pipeline={mic.pipeline}
-            edit={(f) => change((s) => f(s.engine.microphone.pipeline))}
-            running={running && mic.enabled}
-            status={engine?.microphone}
-            hasDpdf8={hasDpdf8}
-            hasVoxLock={hasVoxLock}
-            voiceSample={voiceSample}
-            modelJob={modelJob}
-            onInstallModel={installModel}
-            onVoiceUpdated={loadMeta}
-          />
-        </Card>
-
-        <Card title="What you hear" aside={<Toggle on={spk.enabled} onChange={toggleSpeaker} label="Clean up what I hear" />}>
-          {spk.enabled ? <RouteLine status={running ? engine?.speaker : undefined} /> : <p className="quiet">Switch this on to remove noise from the people you talk to as well.</p>}
-          {spk.enabled && (
-            <>
-              <Row title="Call apps play into" hint="Choose this device as the speaker in your call app. It should be a virtual cable, not your real loudspeakers.">
-                <Select
-                  label="The device call apps play into"
-                  value={selectorValue(spk.source)}
-                  options={[{ value: "", label: "Choose a device…" }, ...deviceOptions(devices, "render", selectorValue(spk.source), false)]}
-                  onChange={(v) => change((s) => (s.engine.speaker.source = v ? selectorFrom(v) : null))}
-                />
-              </Row>
-              <Row title="Play the result on">
-                <Select label="Loudspeakers or headphones" value={selectorValue(spk.output)} options={deviceOptions(devices, "render", selectorValue(spk.output))} onChange={(v) => change((s) => (s.engine.speaker.output = selectorFrom(v)))} />
-              </Row>
-              <PipelineControls
-                speaker
-                pipeline={spk.pipeline}
-                edit={(f) => change((s) => f(s.engine.speaker.pipeline))}
-                running={running}
-                status={engine?.speaker}
-                hasDpdf8={hasDpdf8}
-                hasVoxLock={false}
-                voiceSample={null}
-                modelJob={modelJob}
-                onInstallModel={installModel}
-                onVoiceUpdated={loadMeta}
+            <Row title="Microphone">
+              <Select label="Microphone" value={selectorValue(mic.device)} options={deviceOptions(devices, "capture", selectorValue(mic.device))} onChange={(v) => change((s) => (s.engine.microphone.device = selectorFrom(v)))} />
+            </Row>
+            <Row title="Send the result to" hint="Normally the virtual microphone, found automatically.">
+              <Select
+                label="Where the cleaned-up voice goes"
+                value={micOut}
+                options={[{ value: "auto", label: "Virtual mic (auto)" }, ...deviceOptions(devices, "render", micOut, false), { value: "none", label: "Nowhere (measure only)" }]}
+                onChange={(v) => change((s) => (s.engine.microphone.output = v === "auto" ? { to: "auto" } : v === "none" ? { to: "none" } : { to: "device", device: selectorFrom(v) }))}
               />
-            </>
-          )}
-        </Card>
-      </div>
+            </Row>
+            <PipelineControls
+              pipeline={mic.pipeline}
+              edit={(f) => change((s) => f(s.engine.microphone.pipeline))}
+              running={running && mic.enabled}
+              status={engine?.microphone}
+              hasDpdf8={hasDpdf8}
+              hasVoxLock={hasVoxLock}
+              voiceSample={voiceSample}
+              modelJob={modelJob}
+              onInstallModel={installModel}
+              onVoiceUpdated={loadMeta}
+            />
+          </Card>
+        </div>
 
-      <div className="columns">
-        <Card title="This session" aside={<button className="link" onClick={() => attempt(api.resetStatistics())}>Start again</button>}>
-          {running && engine ? (
-            <dl className="facts">
-              <div><dt>Time on</dt><dd>{clock(engine.microphone.seconds)}</dd></div>
-              <div>
-                <dt>You talked {engine.microphone.speech && <span className="pill ok">speaking</span>}</dt>
-                <dd>{clock(engine.microphone.talk_seconds)} <small>{Math.round(share * 100)}%</small></dd>
-              </div>
-              <div><dt>Noise removed</dt><dd>{Math.max(0, engine.microphone.reduction_db).toFixed(0)} dB</dd></div>
-              <div><dt>Delay added</dt><dd>{engine.microphone.latency_ms.toFixed(0)} ms</dd></div>
-              <div><dt>Processor</dt><dd>{Math.round((engine.microphone.cpu_load + engine.speaker.cpu_load) * 100)}% <small>of one core</small></dd></div>
-              {mic.pipeline.auto_gain && <div><dt>Auto gain</dt><dd>{engine.microphone.gain_db >= 0 ? "+" : ""}{engine.microphone.gain_db.toFixed(1)} dB</dd></div>}
-              {engine.microphone.limiter_reduction_db > 0.2 && <div><dt>Limiter</dt><dd>−{engine.microphone.limiter_reduction_db.toFixed(1)} dB</dd></div>}
-              <div><dt>Clock drift</dt><dd>{engine.microphone.drift_ppm >= 0 ? "+" : ""}{engine.microphone.drift_ppm.toFixed(0)} <small>ppm</small></dd></div>
-              <div><dt>Glitches</dt><dd>{glitches}</dd></div>
-            </dl>
-          ) : (
-            <p className="quiet">Numbers appear while Tacet is on.</p>
-          )}
-        </Card>
-        <TestRecorder running={running && mic.enabled} />
+        <div>
+          <Card
+            title={
+              <>
+                <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+                </svg>
+                What you hear
+              </>
+            }
+            aside={<Toggle on={spk.enabled} onChange={toggleSpeaker} label="Clean up what I hear" />}
+          >
+            {spk.enabled ? <RouteLine status={running ? engine?.speaker : undefined} /> : <p className="quiet">Switch this on to remove noise from the people you talk to as well.</p>}
+            {spk.enabled && (
+              <>
+                <Row title="Call apps play into" hint="Choose this device as the speaker in your call app. It should be a virtual cable, not your real loudspeakers.">
+                  <Select
+                    label="The device call apps play into"
+                    value={selectorValue(spk.source)}
+                    options={[{ value: "", label: "Choose a device…" }, ...deviceOptions(devices, "render", selectorValue(spk.source), false)]}
+                    onChange={(v) => change((s) => (s.engine.speaker.source = v ? selectorFrom(v) : null))}
+                  />
+                </Row>
+                <Row title="Play the result on">
+                  <Select label="Loudspeakers or headphones" value={selectorValue(spk.output)} options={deviceOptions(devices, "render", selectorValue(spk.output))} onChange={(v) => change((s) => (s.engine.speaker.output = selectorFrom(v)))} />
+                </Row>
+                <PipelineControls
+                  speaker
+                  pipeline={spk.pipeline}
+                  edit={(f) => change((s) => f(s.engine.speaker.pipeline))}
+                  running={running}
+                  status={engine?.speaker}
+                  hasDpdf8={hasDpdf8}
+                  hasVoxLock={false}
+                  voiceSample={null}
+                  modelJob={modelJob}
+                  onInstallModel={installModel}
+                  onVoiceUpdated={loadMeta}
+                />
+              </>
+            )}
+          </Card>
+
+          <TestRecorder running={running && mic.enabled} />
+
+          <Card
+            title={
+              <>
+                <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 12h4l3-7 4 14 3-7h4" />
+                </svg>
+                This session
+              </>
+            }
+            aside={<button className="link" onClick={() => attempt(api.resetStatistics())}>Start again</button>}
+          >
+            {running && engine ? (
+              <dl className="facts">
+                <div><dt>Time on</dt><dd>{clock(engine.microphone.seconds)}</dd></div>
+                <div>
+                  <dt>You talked {engine.microphone.speech && <span className="pill ok">speaking</span>}</dt>
+                  <dd>{clock(engine.microphone.talk_seconds)} <small>{Math.round(share * 100)}%</small></dd>
+                </div>
+                <div><dt>Noise removed</dt><dd>{Math.max(0, engine.microphone.reduction_db).toFixed(0)} dB</dd></div>
+                <div><dt>Delay added</dt><dd>{engine.microphone.latency_ms.toFixed(0)} ms</dd></div>
+                <div><dt>Processor</dt><dd>{Math.round((engine.microphone.cpu_load + engine.speaker.cpu_load) * 100)}% <small>of one core</small></dd></div>
+                {mic.pipeline.auto_gain && <div><dt>Auto gain</dt><dd>{engine.microphone.gain_db >= 0 ? "+" : ""}{engine.microphone.gain_db.toFixed(1)} dB</dd></div>}
+                {engine.microphone.limiter_reduction_db > 0.2 && <div><dt>Limiter</dt><dd>−{engine.microphone.limiter_reduction_db.toFixed(1)} dB</dd></div>}
+                <div><dt>Clock drift</dt><dd>{engine.microphone.drift_ppm >= 0 ? "+" : ""}{engine.microphone.drift_ppm.toFixed(0)} <small>ppm</small></dd></div>
+                <div><dt>Glitches</dt><dd>{glitches}</dd></div>
+              </dl>
+            ) : (
+              <p className="quiet">Numbers appear while Tacet is on.</p>
+            )}
+          </Card>
+        </div>
       </div>
     </div>
   );

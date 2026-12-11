@@ -49,7 +49,7 @@ export function Slider({ value, min, max, step, onChange, label, unit }: { value
   );
 }
 
-/** A level meter from -60 dBFS to full scale. */
+/** A level meter from -60 dBFS to full scale, with glowing peak hold. */
 export function Meter({ db, peak, label }: { db: number; peak?: number; label: string }) {
   const part = (v: number) => Math.max(0, Math.min(1, (v + 60) / 60));
   return (
@@ -71,6 +71,11 @@ export function Progress({ done, label }: { done: number; label?: string }) {
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
+      <div className="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M5 5h14v10H9l-4 4z" />
+        </svg>
+      </div>
       <h3>{title}</h3>
       {children}
     </div>

@@ -179,6 +179,12 @@ function EditableText({ value, label, className, autoFocus, onDone }: { value: s
   );
 }
 
+const MEETING_PROMPTS = [
+  "What were the key decisions?",
+  "List all action items and owners.",
+  "Summarize this meeting in 3 bullets.",
+];
+
 /** Question-answering panel usable for both finished meetings and live meetings in progress. */
 export function MeetingChat({ id, title = "Ask about this meeting" }: { id: string; title?: string }) {
   const { attempt } = useTacet();
@@ -215,8 +221,8 @@ export function MeetingChat({ id, title = "Ask about this meeting" }: { id: stri
     }
   });
 
-  const send = async () => {
-    const q = question.trim();
+  const send = async (override?: string) => {
+    const q = (override ?? question).trim();
     if (!q || jobRef.current !== null) return;
     setQuestion("");
     const before = history;
@@ -241,9 +247,25 @@ export function MeetingChat({ id, title = "Ask about this meeting" }: { id: stri
   };
 
   return (
-    <Card title={title}>
+    <Card
+      title={
+        <>
+          <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7z" />
+          </svg>
+          {title}
+        </>
+      }
+      aside={history.length > 0 ? <button className="link small" onClick={() => setHistory([])}>Clear</button> : undefined}
+    >
+      {history.length === 0 && answer === null && (
+        <div className="prompt-chips">
+          {MEETING_PROMPTS.map((p) => (
+            <button key={p} className="pill" onClick={() => send(p)}>{p}</button>
+          ))}
+        </div>
+      )}
       <div className="chat">
-        {history.length === 0 && answer === null && <p className="quiet">For example: “What did we decide about the budget?” or “What do I have to do?”</p>}
         {history.map((m, i) => <p key={i} className={m.role}>{m.content}</p>)}
         {answer !== null && <p className="assistant">{answer || "…"}</p>}
       </div>
@@ -527,7 +549,7 @@ export function MeetingView({ id, back }: { id: string; back: () => void }) {
                           <div className="talk-name">
                             <span>
                               {t.name}
-                              {badge && <span className={`pill ${badge.ok ? "ok" : ""}`} style={{ marginLeft: 6 }}>{badge.label}</span>}
+                              {badge && <span className={`pill ${badge.ok ? "ok" : ""}`}>{badge.label}</span>}
                             </span>
                             <span>{clock(t.seconds)} · {Math.round(t.share * 100)}%</span>
                           </div>

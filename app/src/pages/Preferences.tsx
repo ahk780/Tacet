@@ -30,12 +30,25 @@ export function Models() {
     }
   });
   const job = state?.jobs.find((j) => j.what === "models");
+  const installedCount = models.filter((m) => m.installed).length;
   const missing = models.filter((m) => m.recommended && !m.installed);
   const kinds = [...new Set(models.map((m) => m.kind))].sort((a, b) => KINDS.findIndex((k) => k[0] === a) - KINDS.findIndex((k) => k[0] === b));
 
   return (
     <div className="page">
-      <Card title="Models" aside={missing.length > 0 && <button className="primary" disabled={!!job} onClick={() => attempt(api.installModels(missing.map((m) => m.id)))}>Install the recommended set ({megabytes(missing.reduce((s, m) => s + m.bytes, 0))})</button>}>
+      <Card
+        title="Models"
+        aside={
+          <>
+            {models.length > 0 && <span className={`pill ${installedCount > 0 ? "ok" : ""}`}>{installedCount} of {models.length} installed</span>}
+            {missing.length > 0 && (
+              <button className="primary" disabled={!!job} onClick={() => attempt(api.installModels(missing.map((m) => m.id)))}>
+                Install the recommended set ({megabytes(missing.reduce((s, m) => s + m.bytes, 0))})
+              </button>
+            )}
+          </>
+        }
+      >
         <p className="quiet">
           DPDFNet2 48kHz noise cancellation and Hybrid Neural AEC work out of the box. Install optional upgrades (DPDFNet8 Ultra, VoxLock Voice Isolation)
           and models for the meeting assistant and interpreter below. Every download is verified by SHA-256 and runs locally.
@@ -50,7 +63,16 @@ export function Models() {
       {kinds.map((kind) => (
         <Card key={kind} title={KINDS.find((k) => k[0] === kind)?.[1] ?? kind}>
           {models.filter((m) => m.kind === kind).map((m) => (
-            <Row key={m.id} title={<>{m.name} {m.recommended && <span className="pill">recommended</span>} {m.installed && <span className="pill ok">installed</span>}</>} hint={<>{m.about} <br />{megabytes(m.bytes)} · {m.languages} · {m.author} · {m.licence}</>}>
+            <Row
+              key={m.id}
+              title={<>{m.name} {m.recommended && <span className="pill">recommended</span>} {m.installed && <span className="pill ok">installed</span>}</>}
+              hint={
+                <>
+                  <span>{m.about}</span>
+                  <div className="model-meta">{megabytes(m.bytes)} · {m.languages} · {m.author} · {m.licence}</div>
+                </>
+              }
+            >
               {m.installed ? (
                 <button onClick={() => window.confirm(`Remove ${m.name}?`) && attempt(api.removeModel(m.id)).then(load)}>Remove</button>
               ) : (
@@ -246,14 +268,24 @@ export function Preferences() {
         </Row>
       </Card>
 
-      <Card title="AI assistants (MCP)" aside={<button onClick={() => {
-        const snippet = JSON.stringify({ mcpServers: { tacet: { command: "tacet", args: ["mcp"] } } }, null, 2);
-        navigator.clipboard?.writeText(snippet).then(() => say("MCP config copied.")).catch(() => say("Could not copy to clipboard.", true));
-      }}>Copy MCP config</button>}>
+      <Card
+        title="AI assistants (MCP)"
+        aside={
+          <button
+            onClick={() => {
+              const snippet = JSON.stringify({ mcpServers: { tacet: { command: "tacet", args: ["mcp"] } } }, null, 2);
+              navigator.clipboard?.writeText(snippet).then(() => say("MCP config copied.")).catch(() => say("Could not copy to clipboard.", true));
+            }}
+          >
+            Copy MCP config
+          </button>
+        }
+      >
         <p className="quiet">
           Connect Claude Desktop, Cursor, Windsurf, or Antigravity to your local meeting transcripts, notes, action items, and vocabulary with <code>tacet mcp</code>.
           Everything stays 100% local on disk — no cloud account required.
         </p>
+        <pre className="mcp-snippet">{JSON.stringify({ mcpServers: { tacet: { command: "tacet", args: ["mcp"] } } }, null, 2)}</pre>
       </Card>
 
       <Card title="Tacet">
@@ -287,7 +319,7 @@ export function Preferences() {
             <button onClick={() => attempt(api.openPlace("models"))}>Models</button>
           </span>
         </Row>
-        <p className="quiet small">Tacet {about?.version} · free and open source · <button className="link" onClick={() => say("Tacet sends nothing anywhere. The only connections it makes are the model downloads you start, and the language model you point it at.")}>What leaves this computer?</button></p>
+        <p className="quiet small card-foot">Tacet {about?.version} · free and open source · <button className="link" onClick={() => say("Tacet sends nothing anywhere. The only connections it makes are the model downloads you start, and the language model you point it at.")}>What leaves this computer?</button></p>
       </Card>
     </div>
   );

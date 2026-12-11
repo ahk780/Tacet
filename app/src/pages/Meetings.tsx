@@ -354,7 +354,14 @@ function AskAllChat({ count }: { count: number }) {
 
   return (
     <Card
-      title={`Ask across all ${count} meetings`}
+      title={
+        <>
+          <svg className="card-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7zM5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9z" />
+          </svg>
+          Ask across all {count} meetings
+        </>
+      }
       aside={history.length > 0 ? <button className="link small" onClick={() => setHistory([])}>Clear</button> : <span className="pill ok">100% local</span>}
     >
       <p className="quiet small">
@@ -506,7 +513,10 @@ export function Meetings() {
             {hits.map((h) => (
               <li key={h.meeting.id}>
                 <button onClick={() => setOpen(h.meeting.id)}>
-                  <span className="meeting-title">{h.meeting.title}</span>
+                  <span className="meeting-title">
+                    <span>{h.meeting.title}</span>
+                    <span className="meeting-arrow" aria-hidden="true">→</span>
+                  </span>
                   <span className="meeting-meta">{when(h.meeting.started)} · {clock(h.meeting.seconds)}</span>
                   {h.places.slice(0, 3).map((p) => <span key={p.segment} className="meeting-preview">[{clock(p.start)}] {p.speaker}: {p.excerpt}</span>)}
                 </button>
@@ -521,7 +531,10 @@ export function Meetings() {
           {kept.map((m) => (
             <li key={m.id}>
               <button onClick={() => setOpen(m.id)}>
-                <span className="meeting-title">{m.title}</span>
+                <span className="meeting-title">
+                  <span>{m.title}</span>
+                  <span className="meeting-arrow" aria-hidden="true">→</span>
+                </span>
                 <span className="meeting-meta">
                   {when(m.started)} · {clock(m.seconds)} · {m.speakers.join(", ")}
                   {m.open_actions > 0 && <span className="pill">{m.open_actions} to do</span>}

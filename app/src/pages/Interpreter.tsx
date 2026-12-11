@@ -204,7 +204,7 @@ export function Interpreter() {
           </Row>
           {options.translate && (
             <Row title="You speak" hint="Needed only when Tacet guesses your language wrong.">
-              <Select label="Language you speak" value={options.from ?? ""} options={[{ value: "", label: "Detect automatically" }, ...languages]} onChange={(v) => !running && change((s) => (s.interpreter.from = v || null))} />
+              <Select label="Language you speak" value={options.from ?? ""} options={[{ value: "", label: "Auto-detect" }, ...languages]} onChange={(v) => !running && change((s) => (s.interpreter.from = v || null))} />
             </Row>
           )}
           {voiceModels.length > 1 && (
@@ -249,28 +249,30 @@ export function Interpreter() {
           {running && <p className="quiet small">Stop the interpreter to change these.</p>}
         </Card>
 
-        <OwnVoice
-          running={running}
-          english={to.startsWith("en")}
-          chosen={isPocket}
-          choose={(on) => !running && change((s) => { s.interpreter.voice_model = on ? OWN_VOICE : null; s.interpreter.voice = null; })}
-        />
+        <div>
+          <OwnVoice
+            running={running}
+            english={to.startsWith("en")}
+            chosen={isPocket}
+            choose={(on) => !running && change((s) => { s.interpreter.voice_model = on ? OWN_VOICE : null; s.interpreter.voice = null; })}
+          />
 
-        <Card
-          title="What was said for you"
-          aside={interpreterLog.length > 0 ? <button className="link" onClick={clearInterpreterLog}>Clear</button> : undefined}
-        >
-          {interpreterLog.length === 0 && <p className="quiet">Nothing yet.</p>}
-          <div className="transcript">
-            {interpreterLog.map((e, i) =>
-              e.kind === "spoken" ? (
-                <p key={i}><b>You</b> {e.original}<span className="translation">{e.spoken} <small>({e.took.toFixed(1)} s)</small></span></p>
-              ) : (
-                <p key={i} className="warn">{e.message}</p>
-              ),
-            )}
-          </div>
-        </Card>
+          <Card
+            title="What was said for you"
+            aside={interpreterLog.length > 0 ? <button className="link" onClick={clearInterpreterLog}>Clear</button> : undefined}
+          >
+            {interpreterLog.length === 0 && <p className="quiet">Nothing yet.</p>}
+            <div className="transcript">
+              {interpreterLog.map((e, i) =>
+                e.kind === "spoken" ? (
+                  <p key={i}><b>You</b> {e.original}<span className="translation">{e.spoken} <small>({e.took.toFixed(1)} s)</small></span></p>
+                ) : (
+                  <p key={i} className="warn">{e.message}</p>
+                ),
+              )}
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   );
